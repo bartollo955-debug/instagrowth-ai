@@ -30,11 +30,15 @@ export default function Home() {
     try {
       const zip = await JSZip.loadAsync(file);
       const names = Object.keys(zip.files);
-      const fp = names.find(x=>/followers(_1)?\.json$/i.test(x));
-      const gp = names.find(x=>/following\.json$/i.test(x));
-      if(!fp || !gp) throw new Error('Nie znaleziono followers_1.json i following.json. Pobierz eksport Instagrama w formacie JSON.');
-      const [f,g] = await Promise.all([zip.file(fp).async('string').then(JSON.parse),zip.file(gp).async('string').then(JSON.parse)]);
-      const a=usersFrom(f), b=usersFrom(g);
+      const followerFiles = names.filter(x=>/(^|\/)followers(?:_\d+)?\.json$/i.test(x));
+      const followingFile = names.find(x=>/(^|\/)following\.json$/i.test(x));
+      if(!followerFiles.length || !followingFile) throw new Error('Nie znaleziono plików followers*.json i following.json. Pobierz eksport Instagrama w formacie JSON.');
+      const [followerParts,g] = await Promise.all([
+        Promise.all(followerFiles.map(path=>zip.file(path).async('string').then(JSON.parse))),
+        zip.file(followingFile).async('string').then(JSON.parse)
+      ]);
+      const a=[...new Set(followerParts.flatMap(usersFrom))].sort((x,y)=>x.localeCompare(y));
+      const b=usersFrom(g);
       if(!a.length && !b.length) throw new Error('Pliki nie zawierają list obserwujących.');
       const next={followers:a,following:b,date:new Date().toISOString()};
       setData(next); localStorage.setItem('instagrowth-data',JSON.stringify(next));
