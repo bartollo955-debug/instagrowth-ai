@@ -1,0 +1,59 @@
+'use client';
+import { useMemo, useRef, useState } from 'react';
+import JSZip from 'jszip';
+import { Instagram, Upload, Users, UserMinus, UserPlus, ArrowLeftRight, Search, Download, ShieldCheck, LayoutDashboard, Settings, Sparkles } from 'lucide-react';
+
+const clean = v => String(v || '').replace(/^@/, '').trim();
+const key = v => clean(v).toLowerCase();
+function usersFrom(json) {
+  const rows = Array.isArray(json) ? json : (json?.relationships_following || json?.relationships_followers || []);
+  return [...new Set(rows.map(x => x?.string_list_data?.[0]?.value || x?.title || x?.username).filter(Boolean).map(clean).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+}
+export default function Home() {
+  const [data,setData] = useState({followers:[],following:[],date:null});
+  const [tab,setTab] = useState('home');
+  const [search,setSearch] = useState('');
+  const [message,setMessage] = useState('Zaimportuj archiwum ZIP z Instagrama, aby rozpocząć analizę.');
+  const [busy,setBusy] = useState(false);
+  const input = useRef(null);
+  const followers = useMemo(()=>new Set(data.followers.map(key)),[data.followers]);
+  const following = useMemo(()=>new Set(data.following.map(key)),[data.following]);
+  const mutual = data.following.filter(x=>followers.has(key(x)));
+  const noFollow = data.following.filter(x=>!followers.has(key(x)));
+  const followYou = data.followers.filter(x=>!following.has(key(x)));
+  const ready = !!data.date;
+  const lists = {noFollow,mutual,followers:data.followers,following:data.following};
+  const shown = (lists[tab] || []).filter(x=>key(x).includes(key(search)));
+  async function importZip(file) {
+    if(!file) return;
+    setBusy(true); setMessage('Analizuję archiwum lokalnie…');
+    try {
+      const zip = await JSZip.loadAsync(file);
+      const names = Object.keys(zip.files);
+      const fp = names.find(x=>/followers(_1)?\.json$/i.test(x));
+      const gp = names.find(x=>/following\.json$/i.test(x));
+      if(!fp || !gp) throw new Error('Nie znaleziono followers_1.json i following.json. Pobierz eksport Instagrama w formacie JSON.');
+      const [f,g] = await Promise.all([zip.file(fp).async('string').then(JSON.parse),zip.file(gp).async('string').then(JSON.parse)]);
+      const a=usersFrom(f), b=usersFrom(g);
+      if(!a.length && !b.length) throw new Error('Pliki nie zawierają list obserwujących.');
+      const next={followers:a,following:b,date:new Date().toISOString()};
+      setData(next); localStorage.setItem('instagrowth-data',JSON.stringify(next));
+      setTab('home'); setMessage('Gotowe — wczytano '+a.length+' obserwujących i '+b.length+' obserwowanych.');
+    } catch(e) { setMessage(e.message || 'Nie udało się odczytać archiwum.'); }
+    finally { setBusy(false); if(input.current) input.current.value=''; }
+  }
+  function exportCsv() {
+    const csv='\uFEFF'+[['username','status'],...noFollow.map(x=>[x,'Nie obserwuje Cię z powrotem'])].map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(';')).join('\n');
+    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); const a=document.createElement('a'); a.href=url; a.download='instagrowth-analiza.csv'; a.click(); URL.revokeObjectURL(url);
+  }
+  const nav=[['home','Przegląd',LayoutDashboard],['noFollow','Nie obserwują',UserMinus],['mutual','Wzajemne',ArrowLeftRight],['followers','Obserwujący',Users],['following','Obserwowani',UserPlus]];
+  return <main className="app">
+    <aside className="sidebar"><div className="brand"><div className="brandIcon"><Instagram/></div><div><b>InstaGrowth <span>AI</span></b><small>PRIVATE ANALYTICS</small></div></div><p className="navLabel">MENU GŁÓWNE</p><nav>{nav.map(([id,label,Icon])=><button key={id} className={tab===id?'selected':''} onClick={()=>{setTab(id);setSearch('')}}><Icon size={18}/>{label}{id==='noFollow'&&ready&&<em>{noFollow.length}</em>}</button>)}</nav><div className="privacy"><ShieldCheck/><div><b>Twoje dane są prywatne</b><small>Analiza odbywa się w przeglądarce.</small></div></div><div className="version">INSTAGROWTH AI · 1.0.0</div></aside>
+    <section className="main"><header><div className="mobileLogo"><Instagram/> InstaGrowth <span>AI</span></div><span>Workspace / <b>{nav.find(x=>x[0]===tab)?.[1] || 'Ustawienia'}</b></span><label><i/> Tryb prywatny</label></header><div className="content">
+      {tab==='home'?<><div className="hero"><div><div className="eyebrow"><Sparkles size={14}/> TWÓJ PANEL INSTAGRAMA</div><h1>Witaj w <span>InstaGrowth AI</span></h1><p>Analizuj obserwujących, odkrywaj wzajemne relacje i kontroluj rozwój konta.</p></div><button className="primary" onClick={()=>input.current?.click()} disabled={busy}><Upload size={17}/>{busy?'Analizuję…':'Importuj archiwum'}</button></div><div className="notice">{message}</div><div className="stats">
+        <Stat icon={Users} label="Obserwujący" value={ready?data.followers.length:'—'} color="purple"/><Stat icon={UserPlus} label="Obserwowani" value={ready?data.following.length:'—'} color="blue"/><Stat icon={ArrowLeftRight} label="Wzajemne" value={ready?mutual.length:'—'} color="green"/><Stat icon={UserMinus} label="Brak wzajemności" value={ready?noFollow.length:'—'} color="orange"/>
+      </div>{!ready?<div className="empty"><div className="emptyIcon"><Upload size={32}/></div><h2>Zacznij od importu danych</h2><p>Wgraj archiwum ZIP pobrane z Instagrama. Odczytujemy wyłącznie listę obserwujących i obserwowanych.</p><button className="primary" onClick={()=>input.current?.click()}><Upload size={17}/> Wybierz plik ZIP</button><small>Obsługiwany format: Instagram ZIP · JSON</small></div>:<div className="panel"><h2>Podsumowanie analizy</h2><div className="summary"><span>Wzajemne obserwacje</span><b>{mutual.length}</b></div><div className="bar"><i style={{width:(data.following.length?mutual.length/data.following.length*100:0)+'%'}}/></div><div className="summary"><span>Nie obserwują Cię z powrotem</span><b>{noFollow.length}</b></div><div className="bar orange"><i style={{width:(data.following.length?noFollow.length/data.following.length*100:0)+'%'}}/></div><p className="muted">Ostatni import: {new Date(data.date).toLocaleString('pl-PL')}</p><button className="secondary" onClick={exportCsv}><Download size={16}/> Eksportuj listę CSV</button></div>}</>:<><div className="pageTitle"><div className="eyebrow">ANALIZA KONTA</div><h1>{nav.find(x=>x[0]===tab)?.[1] || 'Ustawienia'}</h1><p>{tab==='noFollow'?'Konta, które obserwujesz, ale które nie obserwują Cię z powrotem.':'Lista kont z Twojego eksportu Instagrama.'}</p></div>{tab==='settings'?<div className="panel"><h2>Ustawienia prywatności</h2><p>Twoje listy są zapisywane lokalnie w tej przeglądarce. Nie wysyłamy ich na serwer.</p><button className="danger" onClick={()=>{localStorage.removeItem('instagrowth-data');setData({followers:[],following:[],date:null});setTab('home');setMessage('Dane usunięte z tej przeglądarki.')}}>Usuń zapisane dane</button></div>:!ready?<div className="empty"><h2>Najpierw zaimportuj dane</h2><button className="primary" onClick={()=>input.current?.click()}>Importuj ZIP</button></div>:<div className="panel"><div className="tools"><div className="search"><Search size={17}/><input placeholder="Szukaj nazwy użytkownika…" value={search} onChange={e=>setSearch(e.target.value)}/></div><span>{shown.length} wyników</span>{tab==='noFollow'&&<button className="secondary" onClick={exportCsv}><Download size={15}/> CSV</button>}</div>{shown.length?shown.map(u=><div className="user" key={u}><div className="avatar">{u[0]?.toUpperCase()}</div><b>@{u}</b><a href={'https://www.instagram.com/'+encodeURIComponent(u)+'/'} target="_blank" rel="noreferrer">Otwórz profil ↗</a></div>):<p className="muted">Brak pasujących kont.</p>}</div>}</>}
+      <footer>InstaGrowth AI · Niezależne narzędzie, niepowiązane z Instagram ani Meta.</footer></div></section><input ref={input} hidden type="file" accept=".zip,application/zip" onChange={e=>importZip(e.target.files?.[0])}/>
+  </main>;
+}
+function Stat({icon:Icon,label,value,color}) { return <div className="stat"><div className={'statIcon '+color}><Icon size={19}/></div><div className="statLabel">{label}</div><div className="statValue">{value}</div><small>Aktualne dane z eksportu</small></div>; }
