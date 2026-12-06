@@ -1,0 +1,42 @@
+name: Apply InstaGrowth AI v2
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy-v2-trigger.txt"
+permissions:
+  contents: write
+jobs:
+  apply-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: true
+      - name: Extract v2 source
+        run: |
+          set -euo pipefail
+          test -f instagrowth-ai-v2.zip
+          mkdir -p /tmp/instagrowth-v2
+          unzip -q instagrowth-ai-v2.zip -d /tmp/instagrowth-v2
+          test -f /tmp/instagrowth-v2/instagrowth-ai/app/page.jsx
+          cp -a /tmp/instagrowth-v2/instagrowth-ai/. .
+      - name: Install dependencies and run tests
+        run: |
+          npm install
+          npm test
+      - name: Verify production build
+        run: npm run build
+      - name: Commit extracted source
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A app lib tests package.json package-lock.json README.md TEST-RESULTS.md
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+            exit 0
+          fi
+          git commit -m "Deploy InstaGrowth AI v2 source"
+          git push
